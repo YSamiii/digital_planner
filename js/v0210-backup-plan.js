@@ -123,7 +123,8 @@
       };
       const result=await window.JournalModules.backupFileRestore.restoreBackup(draft.contents,api);
       backupFileDraft=null;
-      applyTheme(state.settings?.theme||'sage');renderAll();renderBackupRestore();
+      try{applyTheme(state.settings?.theme||'sage');renderAll();renderBackupRestore();}
+      catch(uiError){alert('完整备份已经安全恢复并校验，但界面刷新失败。请重新打开 App：'+(uiError.message||uiError));return;}
       alert('完整备份恢复成功。恢复前保护快照：'+result.snapshotId+'。');
     }catch(error){alert('未完成恢复：'+(error.message||error));renderBackupFilePreview();}
     finally{backupFileBusy=false;window.updateBackupFileRestoreButton();}
