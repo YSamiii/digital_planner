@@ -67,7 +67,7 @@
     const protectedState=clone(api.state());
     const canonicalProtected=api.canonical();
     if(!canonicalProtected)throw new Error('恢复前保护状态未安全落盘。');
-    let canonicalChanged=false;
+    let canonicalChanged=false,plannedCanonical='';
     try{
       if(api.canonical()!==canonicalProtected)throw new Error('恢复期间检测到其他数据修改。');
       if(pendingMedia.length)await api.media.restoreFromBackup(pendingMedia);
@@ -83,6 +83,7 @@
       target.settings=isObject(target.settings)?target.settings:{};
       const oldProtection=protectedState.settings?.autoProtection||{};
       target.settings.autoProtection={...(isObject(target.settings.autoProtection)?target.settings.autoProtection:{}),snapshots:clone(oldProtection.snapshots||[]),lastKnownHealthySnapshotId:oldProtection.lastKnownHealthySnapshotId||''};
+      plannedCanonical=JSON.stringify(target);
       const committed=await api.commit(target);
       if(!committed?.ok)throw new Error(committed?.message||'恢复数据保存失败。');
       canonicalChanged=true;
@@ -91,7 +92,12 @@
       return {ok:true,metadata:checked.metadata,snapshotId:protectedSnapshot.snapshotId,addedMedia:pendingMedia.length,addedPayloads:pendingPayload.length};
     }catch(error){
       let rollbackError=null;
-      if(canonicalChanged||api.canonical()!==canonicalProtected){
+      // Never revert a concurrent write from another tab.
+      const liveCanonical=api.canonical();
+      if((!canonicalChanged&&liveCanonical!==canonicalProtected)||(canonicalChanged&&liveCanonical!==plannedCanonical)){
+        throw new Error('恢复已停止：'+error.message+'。恢复期间其他页面修改了已保存数据；为避免覆盖新记录，没有执行强制回滚。请重新打开 App 核查。');
+      }
+      if(canonicalChanged){
         try{const reverted=await api.commit(protectedState);if(!reverted?.ok||api.canonical()!==JSON.stringify(protectedState))throw new Error(reverted?.message||'状态回滚回读失败。');}
         catch(failure){rollbackError=failure;}
       }else api.resetRuntime?.(protectedState);
