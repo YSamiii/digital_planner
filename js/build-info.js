@@ -1,9 +1,9 @@
 (() => {
   const info = Object.freeze({
     appVersion: '0.24.4',
-    build: 'v0.24.4-full-backup-restore-candidate-20261210',
-    label: 'Full Backup Restore Candidate',
-    assetVersion: '0244fullbackuprestorecandidate-20261210'
+    build: 'v0.24.4-full-backup-restore-production-20261210',
+    label: 'Full Backup Restore Production',
+    assetVersion: '0244fullbackuprestoreprod-20261210'
   });
   window.JOURNAL_BUILD_INFO = info;
   window.applyJournalBuildMarker = () => {

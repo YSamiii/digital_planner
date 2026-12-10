@@ -114,6 +114,7 @@
       const api={
         isSafeMode:()=>!!window.isPersistenceSafeMode?.(),
         canonical:()=>localStorage.getItem(KEY),
+        expectedCanonical:draft.canonicalAtSelect,
         state:()=>state,
         media:mediaStore,
         payloadStore:legacyJournalPayloadStore,

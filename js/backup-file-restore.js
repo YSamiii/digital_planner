@@ -1,4 +1,4 @@
-/* Full JSON backup validation and staged restore. v0.24.4 candidate.
+/* Full JSON backup validation and staged restore. v0.24.4 production.
    No writes happen during inspection or preflight. Incoming IndexedDB IDs
    are append-only; conflicting existing IDs are rejected, never overwritten. */
 (function(root){
@@ -11,7 +11,9 @@
     if(!isObject(input)||!isObject(input.state))return {ok:false,errors:['请选择从 Handbook Journal「导出完整备份」生成的 JSON 文件（必须包含 state）。']};
     const state=input.state;
     if(Number(state.schemaVersion)!==12)errors.push('备份数据版本不是 schema 12，无法直接安全恢复。');
-    if(!Array.isArray(state.entries)||!isObject(state.dailyBlocks)||!Array.isArray(state.legacyJournalRecords)||!Array.isArray(state.challenges)||!isObject(state.orders)||!Array.isArray(state.orders.items)||!isObject(state.inventory)||!Array.isArray(state.inventory.items))errors.push('备份缺少完整的日记、订单、库存或 Challenge 数据结构。');
+    const requiredArrays=['entries','customBlocks','legacyJournalRecords','fiveYearQuestions','favorites','customTemplates','challenges','noSpendChallenges','twelveWeekYears','subscriptions','wishlists'];
+    const requiredObjects=['months','weeks','long','projects','dailyBlocks','dailyBlockMeta','legacyImportTombstones','importProvenance','orders','inventory','settings'];
+    if(requiredArrays.some(key=>!Array.isArray(state[key]))||requiredObjects.some(key=>!isObject(state[key]))||!Array.isArray(state.orders?.items)||!Array.isArray(state.inventory?.items))errors.push('备份缺少完整的 schema 12 日记、计划、订单、库存或 Challenge 数据结构。');
     const media=input.media,legacy=input.legacyJournalPayloads,provenance=input.importProvenancePayloads;
     if(!Array.isArray(media)||!Array.isArray(legacy)||!Array.isArray(provenance))errors.push('备份缺少附件或历史日记 payload 清单；请提供完整 JSON，而非单独的 state 导出。');
     const collections=[['media',media],['legacyJournalPayloads',legacy],['importProvenancePayloads',provenance]];
@@ -44,6 +46,7 @@
     const {state:incoming,media,legacy,provenance}=checked.backup;
     const canonicalStart=api.canonical();
     if(!canonicalStart)throw new Error('现有数据尚未安全保存，停止恢复。');
+    if(Object.prototype.hasOwnProperty.call(api,'expectedCanonical')&&api.expectedCanonical!==canonicalStart)throw new Error('选择备份后当前数据发生变化，请重新选择备份。');
     const current=api.state();
     if(Number(current?.schemaVersion)!==12)throw new Error('现有数据版本不符合要求。');
     // Preflight all conflicts before creating a protection snapshot or modifying data.

@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {validateBackup,restoreBackup}=require('../js/backup-file-restore.js');
 const clone=v=>JSON.parse(JSON.stringify(v));
-const schema=()=>({schemaVersion:12,entries:[{id:'old'}],dailyBlocks:{'2026-12-10':{}},legacyJournalRecords:[],challenges:[],orders:{items:[]},inventory:{items:[]},settings:{autoProtection:{snapshots:[]}}});
+const schema=()=>({schemaVersion:12,entries:[{id:'old'}],months:{},weeks:{},long:{},projects:{},customBlocks:[],dailyBlocks:{'2026-12-10':{}},dailyBlockMeta:{},legacyJournalRecords:[],legacyImportTombstones:{},fiveYearQuestions:[],favorites:[],customTemplates:[],challenges:[],noSpendChallenges:[],twelveWeekYears:[],subscriptions:[],wishlists:[],importProvenance:{},orders:{items:[]},inventory:{items:[]},settings:{autoProtection:{snapshots:[]}}});
 const pkg=()=>({version:12,backupVersion:2,appVersion:'0.24.3',exportedAt:'2026-12-10T00:00:00Z',state:{...schema(),entries:[{id:'new'}]},media:[{id:'photo-1',mime:'text/plain',data:'YQ=='}],legacyJournalPayloads:[],importProvenancePayloads:[]});
 function fixture(opts={}){
  let current=schema(),canonical=JSON.stringify(current),protectedCount=0;
@@ -26,7 +26,9 @@ test('rejects partial state export, wrong schema, bad base64, duplicate IDs',()=
  const malformed=pkg();malformed.state.legacyJournalRecords=null;assert.equal(validateBackup(malformed).ok,false);
 });
 test('referenced compact historical payload must be present',()=>{const x=pkg();x.state.legacyJournalRecords=[{payloadRef:'missing'}];assert.equal(validateBackup(x).ok,false);});
+test('rejects incomplete schema 12 state before it reaches the app renderer',()=>{const x=pkg();delete x.state.months;assert.equal(validateBackup(x).ok,false);});
 test('detect media collision before touching any data',async()=>{const x=fixture({media:[['photo-1',{id:'photo-1',mime:'text/plain',data:'Yg=='}]]});await assert.rejects(restoreBackup(pkg(),x.api),/附件 ID 冲突/);assert.equal(x.protectedCount(),0);assert.deepEqual(x.peek().entries,[{id:'old'}]);});
+test('stale preview selection is rejected before protection or writes',async()=>{const x=fixture();x.api.expectedCanonical='stale-selection';await assert.rejects(restoreBackup(pkg(),x.api),/选择备份后当前数据发生变化/);assert.equal(x.protectedCount(),0);assert.deepEqual(x.peek().entries,[{id:'old'}]);assert.equal(x.media.size,0);});
 test('successful restore preserves pre-restore snapshot and imports new media',async()=>{const x=fixture();const out=await restoreBackup(pkg(),x.api);assert.equal(out.ok,true);assert.deepEqual(x.peek().entries,[{id:'new'}]);assert.equal(x.peek().settings.autoProtection.snapshots[0].snapshotId,'s-1');assert.equal(x.media.has('photo-1'),true);});
 test('quota failure rolls back appended media and preserves original state + snapshot',async()=>{const x=fixture({saveFailure:true});await assert.rejects(restoreBackup(pkg(),x.api),/原有数据保留/);assert.deepEqual(x.peek().entries,[{id:'old'}]);assert.equal(x.media.has('photo-1'),false);assert.equal(x.protectedCount(),1);});
 test('media write failure rolls back partial appends',async()=>{const x=fixture({mediaFailure:true});await assert.rejects(restoreBackup(pkg(),x.api),/原有数据保留/);assert.equal(x.media.size,0);assert.deepEqual(x.peek().entries,[{id:'old'}]);});
