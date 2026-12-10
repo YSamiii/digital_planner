@@ -45,7 +45,6 @@
     const canonicalStart=api.canonical();
     if(!canonicalStart)throw new Error('现有数据尚未安全保存，停止恢复。');
     const current=api.state();
-    if(canonicalStart!==JSON.stringify(current))throw new Error('当前内存数据与已保存数据不一致，请重新打开 App 后再恢复。');
     if(Number(current?.schemaVersion)!==12)throw new Error('现有数据版本不符合要求。');
     // Preflight all conflicts before creating a protection snapshot or modifying data.
     const existingMedia=await api.media.exportForBackup();
