@@ -26,7 +26,7 @@
     }
     if(Array.isArray(legacy)){
       const ids=new Set(legacy.map(row=>row?.id));
-      if(state.legacyJournalRecords.some(row=>row?.payloadRef&&!ids.has(row.payloadRef)))errors.push('历史日记引用的 payload 在备份中缺失。');
+      if(Array.isArray(state.legacyJournalRecords)&&state.legacyJournalRecords.some(row=>row?.payloadRef&&!ids.has(row.payloadRef)))errors.push('历史日记引用的 payload 在备份中缺失。');
     }
     const provenanceRef=state.importProvenance?.one_line_a_day?.payloadRef;
     if(provenanceRef&&Array.isArray(provenance)&&!provenance.some(row=>row?.id===provenanceRef))errors.push('One Line 导入来源 payload 在备份中缺失。');
