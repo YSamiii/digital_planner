@@ -73,9 +73,62 @@
     const body=$('#backupRestoreBody');if(!body)return;const safety=ensureSafety(),rows=[...safety.snapshots].sort((a,b)=>dateNumber(b.createdAt)-dateNumber(a.createdAt)),reminder=externalReminder(safety),gate=currentHealthGate(),known=health?.resolveLastKnownHealthy(rows),warning=safety.dataProtectionWarning?.active||gate.status==='suspicious',protectionCopy=warning?'检测到异常数据变化，自动保护已暂停，以避免覆盖较早的健康快照。':known?`状态正常 · 最后健康保护：${formatWhen(known.createdAt)}`:'尚未建立可信健康基线；后续自动保护会先记录健康指纹。';
     body.innerHTML=`<section class="backup-user-section"><h3>数据保护状态</h3><p class="section-note">${esc(protectionCopy)}</p><button class="btn secondary" type="button" onclick="document.querySelector('#backupRestoreBody .manage-list')?.scrollIntoView({behavior:'smooth',block:'start'})">查看快照</button></section><section class="backup-user-section"><h3>自动保护</h3><p class="small">iPhone / PWA 无法保证在 ${esc(safety.time)} 准时后台运行。当天目标时间后首次打开 App，且当天尚未生成快照时，才会自动创建一次。</p><label><input id="backupAutoEnabled" type="checkbox" ${safety.enabled?'checked':''}> 自动保护已${safety.enabled?'开启':'关闭'}</label><div class="form-grid"><div class="form-field"><label>每日目标时间</label><div class="date-field"><input id="backupAutoTime" type="time" value="${esc(safety.time)}"></div></div><div class="form-field"><label>保留快照</label><input id="backupRetention" type="number" min="1" max="90" value="${safety.retention}"></div></div><button class="btn secondary" type="button" onclick="saveBackupProtectionSettings()">保存自动保护设置</button><div class="section-note">最近自动保护：${esc(formatWhen(rows.find(row=>row.reason==='daily_protection')?.createdAt))}<br>当前保存 ${rows.length} 个快照 · 保留上限 ${safety.retention}<br>${esc(nextAutoCopy(safety))}</div></section>
       <section class="backup-user-section"><h3>手动备份</h3><button class="btn primary" type="button" onclick="createManualInternalSnapshot()">立即创建内部快照</button><p class="small">内部快照保存在此设备，用于安全恢复；创建后会进行 read-back 验证。</p><button class="btn secondary" type="button" onclick="exportFullBackupV21()">导出完整备份</button><p class="small">最近完整备份：${esc(safety.lastExternalBackupAt?formatWhen(safety.lastExternalBackupAt):'尚未导出完整备份')}</p><label>完整备份提醒<select id="backupReminderInterval"><option value="0">关闭</option><option value="7">每 7 天</option><option value="14">每 14 天</option><option value="30">每 30 天</option></select></label><button class="btn secondary" type="button" onclick="saveBackupReminderSettings()">保存提醒设置</button>${reminder.enabled?`<p class="section-note">${esc(reminder.text)}</p>`:''}</section>
+      <section class="backup-user-section"><h3>从文件恢复完整备份</h3><p class="small">选择 Handbook Journal 导出的完整 JSON 备份。导入前会检查格式与附件冲突、展示数据数量并创建保护快照；恢复会替换当前手帐，不能用于合并。</p><button type="button" class="btn secondary" onclick="selectFullBackupFile()">选择完整备份 JSON</button><input id="fullBackupRestoreFile" type="file" accept="application/json,.json" hidden onchange="prepareFullBackupFileRestore(event)"><div id="backupFileRestorePreview" aria-live="polite"></div></section>
       <section class="backup-user-section"><h3>恢复与历史快照</h3><p class="small">从快照恢复会替换当前 App 数据。开始前会先创建并验证一份恢复前保护快照。</p><div class="manage-list">${rows.map(row=>`<article class="manage-row"><span><b>${esc(formatWhen(row.createdAt))}</b><small>${esc(typeLabel(row.reason))} · ${Math.round((row.payloadBytes||0)/1024)} KB · v${esc(row.appVersion||'—')} · schema ${esc(row.schemaVersion??'—')}<br>${esc(snapshotSummary(row))}</small></span><span class="manage-actions"><button type="button" onclick="openSnapshotDetail('${esc(row.snapshotId)}')">详情</button><button type="button" class="danger" onclick="deleteInternalSnapshot('${esc(row.snapshotId)}')">删除</button></span></article>`).join('')||'<p class="small">还没有内部快照。</p>'}</div></section>`;
     $('#backupReminderInterval').value=String(Number(safety.externalReminderDays)||0);
+    renderBackupFilePreview();
   }
+
+  // Restore a COMPLETE Handbook Journal JSON export; this is not a historical merge.
+  let backupFileDraft=null,backupFileBusy=false;
+  function renderBackupFilePreview(){
+    const host=$('#backupFileRestorePreview');if(!host)return;
+    if(!backupFileDraft){host.innerHTML='';return;}
+    const {name,detail}=backupFileDraft,c=detail.metadata.counts;
+    host.innerHTML=`<div class="import-preview-card"><b>待恢复文件：${esc(name)}</b><p class="small">导出时间：${esc(formatWhen(detail.metadata.exportedAt))} · App v${esc(detail.metadata.appVersion||'未知')} · schema ${detail.metadata.schemaVersion}</p><p>普通日记 ${c.entries} · Daily ${c.dailyDays} 天 · 历史日记 ${c.legacy} · 订单 ${c.orders} · 库存 ${c.inventory} · Challenge ${c.challenges}</p><p>附件 ${c.media} · 历史 payload ${c.payloads}</p><p class="notice error">此操作会替换当前手帐数据（不是合并）。现有设备中的快照会保留，恢复前将另外创建保护快照。</p><label><input type="checkbox" id="backupFileReplaceConfirm" onchange="updateBackupFileRestoreButton()"> 我确认使用此备份替换当前手帐数据</label><button type="button" class="btn primary" id="backupFileRestoreConfirm" onclick="confirmFullBackupFileRestore()" disabled>确认恢复完整备份</button><button type="button" class="btn secondary" onclick="cancelFullBackupFileRestore()">取消</button></div>`;
+  }
+  window.updateBackupFileRestoreButton=function(){const button=$('#backupFileRestoreConfirm');if(button)button.disabled=backupFileBusy||!$('#backupFileReplaceConfirm')?.checked;};
+  window.selectFullBackupFile=function(){if(backupFileBusy)return;const input=$('#fullBackupRestoreFile');if(!input)return;input.value='';input.click();};
+  window.cancelFullBackupFileRestore=function(){if(backupFileBusy)return;backupFileDraft=null;renderBackupFilePreview();};
+  window.prepareFullBackupFileRestore=async function(event){
+    if(backupFileBusy)return;
+    backupFileDraft=null;renderBackupFilePreview();
+    const file=event.target?.files?.[0];if(!file)return;
+    try{
+      const engine=window.JournalModules?.backupFileRestore;
+      if(!engine)throw new Error('完整备份验证模块未加载。');
+      if(window.isPersistenceSafeMode?.())throw new Error('设备正处于数据安全模式，禁止导入。');
+      const contents=JSON.parse(await file.text()),detail=engine.validateBackup(contents);
+      if(!detail.ok)throw new Error(detail.errors.join(' '));
+      backupFileDraft={name:file.name,contents,detail,canonicalAtSelect:localStorage.getItem(KEY)};
+      renderBackupFilePreview();
+    }catch(error){backupFileDraft=null;renderBackupFilePreview();alert('无法使用此备份：'+(error.message||error));}
+  };
+  window.confirmFullBackupFileRestore=async function(){
+    if(backupFileBusy||!backupFileDraft||!$('#backupFileReplaceConfirm')?.checked)return;
+    const draft=backupFileDraft;
+    if(localStorage.getItem(KEY)!==draft.canonicalAtSelect){alert('选择文件后当前数据发生变化，请重新选择备份。');return;}
+    if(!confirm('最后确认：将使用所选 JSON 完整替换此设备的当前手帐记录。此操作不是合并。是否继续？'))return;
+    backupFileBusy=true;window.updateBackupFileRestoreButton();
+    try{
+      const api={
+        isSafeMode:()=>!!window.isPersistenceSafeMode?.(),
+        canonical:()=>localStorage.getItem(KEY),
+        state:()=>state,
+        media:mediaStore,
+        payloadStore:legacyJournalPayloadStore,
+        protect:()=>createSnapshot('pre_restore_snapshot',{healthGate:currentHealthGate()}),
+        async commit(candidate){const old=state;state=clone(candidate);const result=save();if(result?.ok===false){state=old;return result;}return result;},
+        resetRuntime:previous=>{state=clone(previous);}
+      };
+      const result=await window.JournalModules.backupFileRestore.restoreBackup(draft.contents,api);
+      backupFileDraft=null;
+      applyTheme(state.settings?.theme||'sage');renderAll();renderBackupRestore();
+      alert('完整备份恢复成功。恢复前保护快照：'+result.snapshotId+'。');
+    }catch(error){alert('未完成恢复：'+(error.message||error));renderBackupFilePreview();}
+    finally{backupFileBusy=false;window.updateBackupFileRestoreButton();}
+  };
+
   window.openBackupRestore=function(){ensureBackupModal();renderBackupRestore();modalController.open('backupRestoreModal');};
   window.closeBackupRestore=function(){modalController.close('backupRestoreModal');};
   window.saveBackupProtectionSettings=async function(){const safety=ensureSafety(),previous=clone(safety);safety.enabled=$('#backupAutoEnabled').checked;safety.time=$('#backupAutoTime').value||'03:00';safety.retention=Math.max(1,Math.min(90,Number($('#backupRetention').value)||30));const result=await commitMetadata(safety.snapshots);if(result?.ok===false){Object.assign(safety,previous);alert(result.message||'自动保护设置未保存。');}renderBackupRestore();};
